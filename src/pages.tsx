@@ -1,0 +1,722 @@
+import {
+  ArrowRight,
+  ChevronRight,
+  Leaf,
+  MapPin,
+  Phone,
+  Shield,
+  ShieldCheck,
+  Star,
+  X,
+} from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ReactNode, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import {
+  business,
+  homePage,
+  pages,
+  posts,
+  services,
+  WordPressRecord,
+} from "./data";
+import {
+  Reveal,
+  SafeContent,
+  SectionHeading,
+  ServiceCard,
+} from "./components";
+
+interface ImageItem {
+  src: string;
+  alt: string;
+  title?: string;
+}
+
+function parseHtml(html: string): Document {
+  return new DOMParser().parseFromString(html, "text/html");
+}
+
+function markupOf(element: Element | null): string {
+  return element?.outerHTML || "";
+}
+
+function plainText(element: Element | null): string {
+  return element?.textContent?.replace(/\s+/g, " ").trim() || "";
+}
+
+function imagesIn(html: string): ImageItem[] {
+  return Array.from(parseHtml(html).querySelectorAll("img")).map((image) => ({
+    src: image.getAttribute("src") || "",
+    alt: image.getAttribute("alt") || "",
+    title: image.getAttribute("title") || undefined,
+  }));
+}
+
+function afterHeading(
+  document: Document,
+  headingText: string,
+  selector: string,
+): Element[] {
+  const heading = Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).find(
+    (item) => plainText(item) === headingText,
+  );
+  if (!heading) return [];
+  return Array.from(document.querySelectorAll(selector)).filter(
+    (item) =>
+      Boolean(
+        heading.compareDocumentPosition(item) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+  );
+}
+
+function serviceDescription(
+  serviceSlug: string,
+  serviceTitle: string,
+): string {
+  const directory = parseHtml(pages["services-2"].content.rendered);
+  const heading = Array.from(
+    directory.querySelectorAll("h1,h2,h3,h4,h5,h6"),
+  ).find((item) => {
+    const text = plainText(item);
+    return text === serviceTitle || text === services.find((s) => s.slug === serviceSlug)?.cardTitle;
+  });
+  if (heading) {
+    const paragraph = Array.from(directory.querySelectorAll("p")).find(
+      (item) =>
+        Boolean(
+          heading.compareDocumentPosition(item) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+    );
+    if (paragraph) return paragraph.outerHTML;
+  }
+
+  const record = posts[serviceSlug];
+  return record
+    ? markupOf(parseHtml(record.content.rendered).querySelector("p"))
+    : "";
+}
+
+function serviceImage(serviceSlug: string): string {
+  const record = posts[serviceSlug];
+  if (record?.featuredImage?.source_url) return record.featuredImage.source_url;
+
+  const homeImages = imagesIn(homePage.content.rendered);
+  const homeCardIndex = services.findIndex((service) => service.slug === serviceSlug);
+  return homeImages[homeCardIndex + 1]?.src || homeImages[0]?.src || "";
+}
+
+function SiteMapCards() {
+  return (
+    <div className="location-grid">
+      {business.branches.map((branch) => (
+        <div className="location-card" key={branch.name}>
+          <div className="location-title">
+            <span className="location-icon">
+              <MapPin size={18} aria-hidden="true" />
+            </span>
+            <div>
+              <span className="eyebrow">{branch.name}</span>
+              <p>{branch.address}</p>
+            </div>
+          </div>
+          <iframe
+            src={branch.map}
+            title={branch.name}
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const testimonials = [
+  {
+    rating: "4",
+    quote:
+      "Your sevice is amazing now my house is bug free and my children feel more comfortable.",
+    name: "Subham Kumar",
+  },
+  {
+    rating: "5",
+    quote: "Best pest services it was easy highly reccomandate",
+    name: "Ajay Thakur",
+  },
+  {
+    rating: "4.5",
+    quote: "Nice and easy services also budget-friendly.",
+    name: "Tarun",
+  },
+];
+
+export function HomePage() {
+  const homeDocument = useMemo(() => parseHtml(homePage.content.rendered), []);
+  const homeImages = useMemo(() => imagesIn(homePage.content.rendered), []);
+  const heroHeading = homeDocument.querySelector("h1");
+  const heroParagraphs = Array.from(homeDocument.querySelectorAll("p")).slice(0, 3);
+  const heroImage = homeImages[0];
+  const serviceHeading = "Our Services";
+  const serviceIntro = afterHeading(homeDocument, serviceHeading, "p").slice(0, 2);
+  const serviceTitles = Array.from(homeDocument.querySelectorAll("h5")).slice(0, 8);
+  const aboutImage =
+    homeImages.find((image) => image.alt.toLowerCase().includes("s2vo")) ||
+    homeImages[9];
+  const aboutList = afterHeading(homeDocument, "About Us", "ul")[0];
+  const workImages = afterHeading(homeDocument, "See Our Work!", "img")
+    .slice(0, 4)
+    .map((image) => ({
+      src: image.getAttribute("src") || "",
+      alt: image.getAttribute("alt") || "",
+      title: image.getAttribute("title") || "",
+    }));
+
+  return (
+    <>
+      <section className="hero-section" id="top">
+        <div className="hero-glow hero-glow-one" />
+        <div className="hero-glow hero-glow-two" />
+        <div className="container hero-grid">
+          <div className="hero-copy">
+            <div className="hero-mark">
+              <ShieldCheck size={17} aria-hidden="true" />
+              <span>EcoShield Pest Control</span>
+            </div>
+            {heroHeading && (
+              <SafeContent html={markupOf(heroHeading)} />
+            )}
+            <div className="hero-paragraphs">
+              {heroParagraphs.map((paragraph, index) => (
+                <SafeContent html={paragraph.outerHTML} key={index} />
+              ))}
+            </div>
+            <div className="hero-actions">
+              <a className="button button-primary" href={`tel:${business.phone}`}>
+                <Phone size={17} aria-hidden="true" />
+                <span>CALL US ON 7000082396</span>
+              </a>
+              <a className="text-link" href="#home-services">
+                Our Services <ArrowRight size={16} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+          <div className="hero-visual">
+            {heroImage && (
+              <img src={heroImage.src} alt={heroImage.alt} fetchPriority="high" />
+            )}
+            <div className="hero-image-note">
+              <span className="hero-note-icon">
+                <Leaf size={17} aria-hidden="true" />
+              </span>
+              <span>Safe, responsible pest management</span>
+            </div>
+            <div className="hero-stamp" aria-hidden="true">
+              <Shield size={22} />
+              <span>EST.</span>
+              <strong>2025</strong>
+            </div>
+          </div>
+        </div>
+        <div className="hero-bottom container">
+          <span>Residential</span>
+          <i />
+          <span>Commercial</span>
+          <i />
+          <span>Industrial</span>
+          <i />
+          <span>Institutional</span>
+        </div>
+      </section>
+
+      <section className="section services-section" id="home-services">
+        <div className="container">
+          <Reveal>
+            <SectionHeading
+              eyebrow="Our Services"
+              title={serviceHeading}
+              centered
+            />
+            <div className="section-intro">
+              {serviceIntro.map((paragraph, index) => (
+                <SafeContent html={paragraph.outerHTML} key={index} />
+              ))}
+            </div>
+          </Reveal>
+          <div className="service-grid home-service-grid">
+            {serviceTitles.map((heading, index) => {
+              const service = services.find(
+                (item) =>
+                  item.title === plainText(heading) ||
+                  item.cardTitle === plainText(heading),
+              );
+              if (!service) return null;
+              return (
+                <ServiceCard
+                  key={service.slug}
+                  title={plainText(heading)}
+                  image={homeImages[index + 1]?.src || serviceImage(service.slug)}
+                  to={`/${service.slug}/`}
+                  index={index}
+                />
+              );
+            })}
+          </div>
+          <div className="section-action">
+            <Link className="button button-outline" to="/services-2/">
+              <span>Our Services</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section className="section about-section">
+        <div className="container about-grid">
+          <Reveal className="about-visual">
+            {aboutImage && (
+              <img src={aboutImage.src} alt={aboutImage.alt} loading="lazy" />
+            )}
+            <div className="about-image-badge">
+              <ShieldCheck size={20} aria-hidden="true" />
+              <span>Certified Expertise</span>
+            </div>
+          </Reveal>
+          <Reveal className="about-copy">
+            <span className="eyebrow">
+              <Leaf size={14} aria-hidden="true" />
+              About Us
+            </span>
+            <h2>About Us</h2>
+            <p className="about-lead">Why Choose EcoShield Pest Control?</p>
+            {aboutList && (
+              <SafeContent html={aboutList.outerHTML} />
+            )}
+            <Link className="button button-primary" to="/contact-2/">
+              <span>Book Appointmnet</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </Reveal>
+        </div>
+      </section>
+
+      <section className="section gallery-section">
+        <div className="container">
+          <Reveal>
+            <SectionHeading
+              eyebrow="See Our Work!"
+              title="See Our Work!"
+              centered
+            />
+          </Reveal>
+          <ImageGallery images={workImages} />
+        </div>
+      </section>
+
+      <section className="section testimonials-section">
+        <div className="container">
+          <Reveal>
+            <SectionHeading
+              eyebrow="Our Clients Speak!"
+              title="Our Clients Speak!"
+              description="Take a look at what our clients have to say about our work and dedication that keeps them coming back for more."
+              centered
+            />
+          </Reveal>
+          <div className="testimonial-grid">
+            {testimonials.map((testimonial, index) => (
+              <Reveal
+                className="testimonial-wrap"
+                key={testimonial.name}
+                delay={index * 0.06}
+              >
+                <article className="testimonial-card">
+                  <div className="testimonial-topline">
+                    <span className="quote-mark">“</span>
+                    <span className="stars" aria-label={`Rated ${testimonial.rating} out of 5`}>
+                      {Array.from({ length: 5 }, (_, starIndex) => (
+                        <Star
+                          key={starIndex}
+                          size={15}
+                          fill="currentColor"
+                          aria-hidden="true"
+                        />
+                      ))}
+                    </span>
+                  </div>
+                  <p>{testimonial.quote}</p>
+                  <div className="testimonial-person">
+                    <span className="avatar">{testimonial.name[0]}</span>
+                    <div>
+                      <strong>{testimonial.name}</strong>
+                      <span>Rated {testimonial.rating} out of 5</span>
+                    </div>
+                  </div>
+                </article>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="contact-banner">
+        <div className="container contact-banner-inner">
+          <div className="contact-banner-icon">
+            <Phone size={24} aria-hidden="true" />
+          </div>
+          <div>
+            <span className="eyebrow">Call For Bookings and Appointments</span>
+            <h2>Call For Bookings and Appointments</h2>
+            <p>Give us a call for all the details and book your appointment for email us.</p>
+          </div>
+          <a className="button button-light" href={`tel:${business.phone}`}>
+            <span>{business.displayedPhone}</span>
+            <ArrowRight size={17} aria-hidden="true" />
+          </a>
+        </div>
+      </section>
+
+      <section className="section locations-section">
+        <div className="container">
+          <Reveal>
+            <SectionHeading
+              eyebrow="Address"
+              title="Address"
+              centered
+            />
+          </Reveal>
+          <SiteMapCards />
+        </div>
+      </section>
+    </>
+  );
+}
+
+function ImageGallery({ images }: { images: ImageItem[] }) {
+  const [selectedImage, setSelectedImage] = useState<ImageItem | null>(null);
+
+  return (
+    <>
+      <div className="image-gallery">
+        {images.map((image, index) => (
+          <Reveal
+            className={`gallery-item gallery-item-${index + 1}`}
+            key={image.src}
+            delay={index * 0.04}
+          >
+            <button
+              className="gallery-image-button"
+              type="button"
+              onClick={() => setSelectedImage(image)}
+              aria-label={image.alt || "Open image"}
+            >
+              <img src={image.src} alt={image.alt} loading="lazy" />
+              <span className="gallery-image-overlay">
+                <span>{image.title || image.alt}</span>
+                <ArrowRight size={18} aria-hidden="true" />
+              </span>
+            </button>
+          </Reveal>
+        ))}
+      </div>
+      <AnimatePresence>
+        {selectedImage && (
+          <motion.div
+            className="lightbox"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setSelectedImage(null)}
+            role="presentation"
+          >
+            <button
+              type="button"
+              className="lightbox-close"
+              aria-label="Close image preview"
+              onClick={() => setSelectedImage(null)}
+            >
+              <X size={24} />
+            </button>
+            <img
+              src={selectedImage.src}
+              alt={selectedImage.alt}
+              onClick={(event) => event.stopPropagation()}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+export function AboutPage() {
+  const about = pages["about-2"];
+  const firstHomeImage = imagesIn(homePage.content.rendered)[0];
+  return (
+    <PageFrame title={about.title.rendered} className="about-page">
+      <div className="container about-page-grid">
+        <div className="about-page-image">
+          {firstHomeImage && (
+            <img src={firstHomeImage.src} alt={firstHomeImage.alt} loading="lazy" />
+          )}
+        </div>
+        <article className="article-content">
+          <SafeContent
+            html={about.content.rendered}
+            titleToRemove={about.title.rendered}
+          />
+        </article>
+      </div>
+    </PageFrame>
+  );
+}
+
+export function ServicesPage() {
+  const page = pages["services-2"];
+  const sourceDocument = useMemo(
+    () => parseHtml(page.content.rendered),
+    [page.content.rendered],
+  );
+  const firstIntro = Array.from(sourceDocument.querySelectorAll("p")).slice(0, 1);
+  return (
+    <PageFrame title={page.title.rendered} className="services-page">
+      <div className="container services-page-content">
+        <div className="services-page-intro">
+          <SectionHeading
+            eyebrow="Our Services"
+            title="Our Services"
+            centered
+          />
+          {firstIntro.map((paragraph, index) => (
+            <SafeContent html={paragraph.outerHTML} key={index} />
+          ))}
+        </div>
+        <div className="service-grid service-directory-grid">
+          {services.map((service, index) => {
+            const description = serviceDescription(service.slug, service.title);
+            return (
+              <ServiceCard
+                key={service.slug}
+                title={service.cardTitle || service.title}
+                description={<SafeContent html={description} />}
+                image={serviceImage(service.slug)}
+                to={`/${service.slug}/`}
+                index={index}
+              />
+            );
+          })}
+        </div>
+        <div className="query-panel">
+          <div className="query-panel-icon">
+            <ShieldCheck size={23} aria-hidden="true" />
+          </div>
+          <div>
+            <h2>Have Other Queries?</h2>
+            <p>Is there anything else you need help with? Just get in touch with us.</p>
+          </div>
+          <Link className="button button-light" to="/contact-2/">
+            <span>Book Now</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
+
+export function ContactPage() {
+  const page = pages["contact-2"];
+  return (
+    <PageFrame title={page.title.rendered} className="contact-page">
+      <div className="container contact-page-layout">
+        <div className="contact-intro">
+          <div className="contact-intro-heading">
+            <span className="eyebrow">
+              <MapPin size={14} aria-hidden="true" />
+              Contact Us
+            </span>
+            <h2>Contact Us For More</h2>
+          </div>
+          <div className="contact-original">
+            <SafeContent
+              html={page.content.rendered}
+              titleToRemove={page.title.rendered}
+            />
+          </div>
+          <div className="contact-direct-links">
+            <a href={`tel:${business.phone}`}>
+              <Phone size={17} aria-hidden="true" />
+              <span>{business.displayedPhone}</span>
+            </a>
+            <a href={`mailto:${business.email}`}>
+              <span>{business.email}</span>
+            </a>
+          </div>
+        </div>
+        <div className="contact-map-panel">
+          <div className="contact-map-heading">
+            <span className="eyebrow">Address</span>
+            <h2>Address</h2>
+          </div>
+          <SiteMapCards />
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
+
+export function CertificatePage() {
+  const page = pages.certificate;
+  const images = useMemo(() => imagesIn(page.content.rendered), [page.content.rendered]);
+  return (
+    <PageFrame title={page.title.rendered} className="certificate-page">
+      <div className="container certificate-content">
+        <Reveal>
+          <SectionHeading
+            eyebrow="Certificate"
+            title="Certificate"
+            centered
+          />
+        </Reveal>
+        <ImageGallery images={images} />
+      </div>
+    </PageFrame>
+  );
+}
+
+export function ServiceDetailPage() {
+  const { slug = "" } = useParams();
+  const post = posts[slug];
+  if (!post) return <NotFoundPage />;
+
+  const heroImage = post.featuredImage?.source_url;
+  return (
+    <article className="service-detail-page">
+      <section className="detail-hero">
+        <div className="container detail-hero-grid">
+          <div className="detail-hero-copy">
+            <Link className="back-link" to="/services-2/">
+              <ChevronRight size={15} aria-hidden="true" />
+              Services
+            </Link>
+            <h1>{post.title.rendered}</h1>
+            <div className="post-meta">
+              <a href={`/${post.slug}/#respond`}>Leave a Comment</a>
+              <span>/</span>
+              <a href="https://ecoshieldpestcontrol.net/category/uncategorized/">
+                Uncategorized
+              </a>
+              <span>/</span>
+              <span>By admin</span>
+            </div>
+            <a className="button button-primary" href={`tel:${business.phone}`}>
+              <Phone size={16} aria-hidden="true" />
+              <span>CALL US ON 7000082396</span>
+            </a>
+          </div>
+          {heroImage && (
+            <div className="detail-hero-image">
+              <img src={heroImage} alt={post.featuredImage?.alt_text || post.title.rendered} />
+            </div>
+          )}
+        </div>
+      </section>
+      <div className="container detail-layout">
+        <article className="article-content service-article">
+          <SafeContent html={post.content.rendered} />
+        </article>
+        <aside className="article-aside">
+          <div className="aside-card">
+            <span className="aside-icon">
+              <ShieldCheck size={22} aria-hidden="true" />
+            </span>
+            <h2>Call For Bookings and Appointments</h2>
+            <a className="button button-primary" href={`tel:${business.phone}`}>
+              <Phone size={15} aria-hidden="true" />
+              <span>{business.displayedPhone}</span>
+            </a>
+          </div>
+          <div className="aside-card aside-services">
+            <h2>Services</h2>
+            {services.map((service) => (
+              <Link key={service.slug} to={`/${service.slug}/`}>
+                {service.title}
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        </aside>
+      </div>
+    </article>
+  );
+}
+
+export function PageFrame({
+  title,
+  className = "",
+  children,
+}: {
+  title: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`interior-page ${className}`}>
+      <section className="page-title-band">
+        <div className="container page-title-inner">
+          <span className="eyebrow">
+            <Leaf size={14} aria-hidden="true" />
+            EcoShield Pest Control
+          </span>
+          <h1>{title}</h1>
+          <div className="breadcrumb">
+            <Link to="/">Home</Link>
+            <ChevronRight size={14} aria-hidden="true" />
+            <span>{title}</span>
+          </div>
+        </div>
+      </section>
+      {children}
+    </div>
+  );
+}
+
+export function ContentPage({
+  slug,
+  title,
+}: {
+  slug: string;
+  title?: string;
+}) {
+  const page: WordPressRecord | undefined = pages[slug];
+  if (!page) return <NotFoundPage />;
+  const pageTitle = title || page.title.rendered;
+  return (
+    <PageFrame title={pageTitle} className="content-page">
+      <div className="container content-page-body">
+        <article className="article-content">
+          <SafeContent
+            html={page.content.rendered}
+            titleToRemove={page.title.rendered}
+          />
+        </article>
+      </div>
+    </PageFrame>
+  );
+}
+
+export function NotFoundPage() {
+  return (
+    <div className="not-found-page">
+      <div className="container">
+        <span className="eyebrow">EcoShield Pest Control</span>
+        <h1>Page not found</h1>
+        <Link className="button button-primary" to="/">
+          Home <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      </div>
+    </div>
+  );
+}
