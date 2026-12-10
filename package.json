@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "npx tsc -b && npx vite build",
+    "prebuild": "test -x node_modules/.bin/tsc && test -x node_modules/.bin/vite || npm ci --include=dev --no-audit --no-fund",
+    "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
