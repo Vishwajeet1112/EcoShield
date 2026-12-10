@@ -1,0 +1,5 @@
+[build]
+  # Install dependencies (including devDependencies like typescript and vite)
+  # before building, so tsc/vite are always available as proper executables.
+  command = "npm ci --include=dev && npm run build"
+  publish = "dist"
