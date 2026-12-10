@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   createElement,
   Fragment,
@@ -17,6 +16,7 @@ import {
   ReactNode,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
@@ -27,6 +27,8 @@ import {
   primaryNavigation,
   services,
   socialLinks,
+  loadContent,
+  WordPressRecord,
 } from "./data";
 
 function localHref(href: string): string {
@@ -65,6 +67,10 @@ function elementProps(element: Element, onSubmit: () => void): Record<string, un
     props.alt = element.getAttribute("alt") || "";
     props.loading = "lazy";
     props.decoding = "async";
+    props.srcSet = element.getAttribute("srcset") || undefined;
+    props.sizes = element.getAttribute("sizes") || undefined;
+    props.width = element.getAttribute("width") || undefined;
+    props.height = element.getAttribute("height") || undefined;
     const title = element.getAttribute("title");
     if (title) props.title = title;
     return props;
@@ -79,15 +85,18 @@ function elementProps(element: Element, onSubmit: () => void): Record<string, un
   }
 
   if (tag === "input") {
-    props.type = element.getAttribute("type") || "text";
+    const type = element.getAttribute("type") || "text";
+    props.type = type;
     props.name = element.getAttribute("name") || undefined;
     props.placeholder = element.getAttribute("placeholder") || undefined;
     props.maxLength = element.getAttribute("maxlength")
       ? Number(element.getAttribute("maxlength"))
       : undefined;
-    props.required = element.getAttribute("data-required") === "true";
+    props.required =
+      element.getAttribute("data-required") === "true" ||
+      element.hasAttribute("required");
     props.defaultValue = element.getAttribute("value") || undefined;
-    props.className = "form-input";
+    if (type !== "hidden") props.className = "form-input";
     return props;
   }
 
@@ -95,7 +104,9 @@ function elementProps(element: Element, onSubmit: () => void): Record<string, un
     props.name = element.getAttribute("name") || undefined;
     props.placeholder = element.getAttribute("placeholder") || undefined;
     props.rows = Number(element.getAttribute("rows") || 4);
-    props.required = element.getAttribute("data-required") === "true";
+    props.required =
+      element.getAttribute("data-required") === "true" ||
+      element.hasAttribute("required");
     props.className = "form-input form-textarea";
     return props;
   }
@@ -168,6 +179,7 @@ const renderedTags = new Set([
   "em",
   "figcaption",
   "figure",
+  "form",
   "h1",
   "h2",
   "h3",
@@ -209,7 +221,8 @@ function renderNode(
 
   const tag = node.tagName.toLowerCase();
   if (tag === "script" || tag === "style" || tag === "noscript") return null;
-  if (tag === "i" && /fa[sbr]?\\s|fa-/.test(node.className)) return null;
+  if (node.classList.contains("srfm-error-message")) return null;
+  if (tag === "i" && /fa[sbr]?\s|fa-/.test(node.className)) return null;
 
   const children = Array.from(node.childNodes).map((child, index) =>
     renderNode(child, `${key}-${index}`, onSubmit),
@@ -227,11 +240,18 @@ function renderNode(
   );
 }
 
-function contentDocument(html: string, titleToRemove?: string): Document {
+function contentDocument(
+  html: string,
+  titleToRemove?: string,
+  omitIframes = false,
+): Document {
   const parsed = new DOMParser().parseFromString(html, "text/html");
   if (titleToRemove) {
     const firstHeading = parsed.querySelector("h1");
     if (firstHeading?.textContent?.trim() === titleToRemove) firstHeading.remove();
+  }
+  if (omitIframes) {
+    parsed.querySelectorAll("iframe").forEach((frame) => frame.remove());
   }
   return parsed;
 }
@@ -239,17 +259,19 @@ function contentDocument(html: string, titleToRemove?: string): Document {
 export function SafeContent({
   html,
   titleToRemove,
+  omitIframes = false,
 }: {
   html: string;
   titleToRemove?: string;
+  omitIframes?: boolean;
 }) {
   const [submitted, setSubmitted] = useState(false);
   const content = useMemo(() => {
-    const parsed = contentDocument(html, titleToRemove);
+    const parsed = contentDocument(html, titleToRemove, omitIframes);
     return Array.from(parsed.body.childNodes).map((node, index) =>
       renderNode(node, `content-${index}`, () => setSubmitted(true)),
     );
-  }, [html, titleToRemove]);
+  }, [html, titleToRemove, omitIframes]);
 
   return (
     <div className="wp-rich-content">
@@ -263,6 +285,88 @@ export function SafeContent({
   );
 }
 
+export function useContentRecord(key: string) {
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{
+    key: string;
+    record?: WordPressRecord;
+    error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let timedOut = false;
+    setState({ key });
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      if (active) {
+        setState({
+          key,
+          error: "Content took too long to load. Please try again.",
+        });
+      }
+    }, 8000);
+
+    loadContent(key)
+      .then((record) => {
+        if (active && !timedOut) setState({ key, record });
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setState({
+            key,
+            error:
+              error instanceof Error
+                ? error.message
+                : "Content could not be loaded.",
+          });
+        }
+      })
+      .finally(() => window.clearTimeout(timeout));
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [key, attempt]);
+
+  return {
+    record: state?.key === key ? state.record : undefined,
+    error: state?.key === key ? state.error : undefined,
+    loading: state?.key !== key || (!state.record && !state.error),
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
+
+export function ContentLoading({
+  error,
+  onRetry,
+}: {
+  error?: string;
+  onRetry: () => void;
+}) {
+  if (error) {
+    return (
+      <div className="content-load-state content-load-error" role="alert">
+        <h1>Unable to load this page</h1>
+        <p>{error}</p>
+        <button className="button button-primary" type="button" onClick={onRetry}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="content-load-state" aria-busy="true">
+      <span className="sr-only">Loading content</span>
+      <div className="skeleton skeleton-title" />
+      <div className="skeleton skeleton-line" />
+      <div className="skeleton skeleton-line skeleton-line-short" />
+      <div className="skeleton skeleton-image" />
+    </div>
+  );
+}
+
 export function Reveal({
   children,
   className,
@@ -272,17 +376,41 @@ export function Reveal({
   className?: string;
   delay?: number;
 }) {
-  const reduceMotion = useReducedMotion();
+  const elementRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !("IntersectionObserver" in window)
+    ) {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.12 },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <motion.div
-      className={className}
-      initial={reduceMotion ? false : { opacity: 0, y: 18 }}
-      whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
+    <div
+      ref={elementRef}
+      className={`${className || ""} reveal-on-scroll${visible ? " reveal-visible" : ""}`}
+      style={{ transitionDelay: `${delay}s` }}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -356,8 +484,12 @@ export function Header() {
             ))}
             <div
               className="services-nav"
-              onMouseEnter={() => setServicesOpen(true)}
-              onMouseLeave={() => setServicesOpen(false)}
+              onMouseEnter={() => {
+                if (window.innerWidth > 800) setServicesOpen(true);
+              }}
+              onMouseLeave={() => {
+                if (window.innerWidth > 800) setServicesOpen(false);
+              }}
             >
               <Link className="nav-link" to="/services-2/">
                 Services
@@ -368,31 +500,27 @@ export function Header() {
                 className="services-nav-toggle"
                 aria-label="Toggle Services submenu"
                 aria-expanded={servicesOpen}
-                onClick={() => setServicesOpen((open) => !open)}
+                onClick={() =>
+                  setServicesOpen((open) =>
+                    window.innerWidth > 800 ? true : !open,
+                  )
+                }
               >
                 <ChevronDown size={14} aria-hidden="true" />
               </button>
-              <AnimatePresence>
-                {servicesOpen && (
-                  <motion.div
-                    className="services-dropdown"
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 8 }}
-                    transition={{ duration: 0.16 }}
-                  >
-                    {services.map((service) => (
-                      <Link
-                        key={service.slug}
-                        to={`/${service.slug}/`}
-                        onClick={() => setServicesOpen(false)}
-                      >
-                        {service.title}
-                      </Link>
-                    ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {servicesOpen && (
+                <div className="services-dropdown">
+                  {services.map((service) => (
+                    <Link
+                      key={service.slug}
+                      to={`/${service.slug}/`}
+                      onClick={() => setServicesOpen(false)}
+                    >
+                      {service.title}
+                    </Link>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
           <a className="button button-call header-call" href={`tel:${business.phone}`}>
@@ -478,12 +606,14 @@ export function ServiceCard({
   title,
   description,
   image,
+  imageSrcSet,
   to,
   index = 0,
 }: {
   title: string;
   description?: ReactNode;
   image: string;
+  imageSrcSet?: string;
   to: string;
   index?: number;
 }) {
@@ -491,7 +621,14 @@ export function ServiceCard({
     <Reveal className="service-card-wrap" delay={(index % 3) * 0.05}>
       <Link to={to} className="service-card">
         <div className="service-card-image">
-          <img src={image} alt={title} loading="lazy" decoding="async" />
+          <img
+            src={image}
+            srcSet={imageSrcSet}
+            sizes="(max-width: 800px) 100vw, (max-width: 1100px) 50vw, 33vw"
+            alt={title}
+            loading="lazy"
+            decoding="async"
+          />
           <span className="service-card-arrow">
             <ArrowRight size={18} aria-hidden="true" />
           </span>

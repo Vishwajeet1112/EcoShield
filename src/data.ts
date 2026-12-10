@@ -1,4 +1,4 @@
-import source from "./site-content.json";
+import serviceAssetData from "./content/service-assets.json";
 
 export interface WordPressRecord {
   id: number;
@@ -14,15 +14,18 @@ export interface WordPressRecord {
   };
 }
 
-interface SiteContent {
-  pages: Record<string, WordPressRecord>;
-  posts: Record<string, WordPressRecord>;
+export interface ServiceAsset {
+  slug: string;
+  title: string;
+  alt: string;
+  thumb: string;
+  medium: string;
+  large: string;
+  introHtml: string;
+  srcSet?: string;
 }
 
-export const siteContent = source as SiteContent;
-export const pages = siteContent.pages;
-export const posts = siteContent.posts;
-export const homePage = pages["home-3"];
+export const serviceAssets = serviceAssetData as ServiceAsset[];
 
 export interface ServiceLink {
   slug: string;
@@ -102,6 +105,82 @@ export const socialLinks = [
     href: "https://www.instagram.com/ecoshield_pestcontrol009?utm_source=qr&dlrf=MTZtaDU2NmZ3MW1oaw==",
   },
 ];
+
+const articleLoaders: Record<string, () => Promise<WordPressRecord>> = {
+  "general-pest-control": () =>
+    import("./content/articles/general-pest-control.json").then(
+      (module) => module.default,
+    ),
+  "termite-control": () =>
+    import("./content/articles/termite-control.json").then(
+      (module) => module.default,
+    ),
+  "mosquito-control-services": () =>
+    import("./content/articles/mosquito-control-services.json").then(
+      (module) => module.default,
+    ),
+  "lizard-control-services": () =>
+    import("./content/articles/lizard-control-services.json").then(
+      (module) => module.default,
+    ),
+  "fumigation-pest-control-services": () =>
+    import("./content/articles/fumigation-pest-control-services.json").then(
+      (module) => module.default,
+    ),
+  "fly-control-services": () =>
+    import("./content/articles/fly-control-services.json").then(
+      (module) => module.default,
+    ),
+  "cockroach-control-services": () =>
+    import("./content/articles/cockroach-control-services.json").then(
+      (module) => module.default,
+    ),
+  "ant-control-services": () =>
+    import("./content/articles/ant-control-services.json").then(
+      (module) => module.default,
+    ),
+  "wood-borer-treatment": () =>
+    import("./content/articles/wood-borer-treatment.json").then(
+      (module) => module.default,
+    ),
+  "rodent-control": () =>
+    import("./content/articles/rodent-control.json").then(
+      (module) => module.default,
+    ),
+};
+
+const pageLoaders: Record<string, () => Promise<WordPressRecord>> = {
+  home: () =>
+    import("./content/home.json").then((module) => module.default),
+  about: () =>
+    import("./content/about.json").then((module) => module.default),
+  services: () =>
+    import("./content/services.json").then((module) => module.default),
+  certificate: () =>
+    import("./content/certificate.json").then((module) => module.default),
+  contact: () =>
+    import("./content/contact.json").then((module) => module.default),
+};
+
+export function loadContent(key: string): Promise<WordPressRecord> {
+  const loader = pageLoaders[key] || articleLoaders[key];
+  if (!loader) {
+    return Promise.reject(new Error(`Unknown content key: ${key}`));
+  }
+  return loader();
+}
+
+export function serviceImageSrcSet(slug: string): string {
+  const asset = serviceAssets.find((item) => item.slug === slug);
+  if (!asset) return "";
+  return Array.from(new Set([asset.thumb, asset.medium, asset.large]))
+    .map((url) => {
+      const width = url.match(/-(\d+)x\d+\.[a-z0-9]+(?:\?.*)?$/i)?.[1];
+      return width ? `${url} ${width}w` : "";
+    })
+    .filter(Boolean)
+    .join(", ");
+}
 
 export const logoUrl =
   "https://ecoshieldpestcontrol.net/wp-content/uploads/2026/10/cropped-EcoShield-Pest-Control-Horizontal-Logo-300x93.png";

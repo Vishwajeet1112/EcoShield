@@ -4,33 +4,35 @@ import {
   Leaf,
   MapPin,
   Phone,
-  Shield,
   ShieldCheck,
   Star,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
-import { ReactNode, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   business,
-  homePage,
-  pages,
-  posts,
+  serviceAssets,
+  serviceImageSrcSet,
   services,
   WordPressRecord,
 } from "./data";
 import {
+  ContentLoading,
   Reveal,
   SafeContent,
   SectionHeading,
   ServiceCard,
+  useContentRecord,
 } from "./components";
 
 interface ImageItem {
   src: string;
   alt: string;
   title?: string;
+  fullSrc?: string;
+  srcSet?: string;
+  sizes?: string;
 }
 
 function parseHtml(html: string): Document {
@@ -50,6 +52,9 @@ function imagesIn(html: string): ImageItem[] {
     src: image.getAttribute("src") || "",
     alt: image.getAttribute("alt") || "",
     title: image.getAttribute("title") || undefined,
+    fullSrc: image.closest("a")?.getAttribute("href") || undefined,
+    srcSet: image.getAttribute("srcset") || undefined,
+    sizes: image.getAttribute("sizes") || undefined,
   }));
 }
 
@@ -72,10 +77,11 @@ function afterHeading(
 }
 
 function serviceDescription(
+  directoryRecord: WordPressRecord,
   serviceSlug: string,
   serviceTitle: string,
 ): string {
-  const directory = parseHtml(pages["services-2"].content.rendered);
+  const directory = parseHtml(directoryRecord.content.rendered);
   const heading = Array.from(
     directory.querySelectorAll("h1,h2,h3,h4,h5,h6"),
   ).find((item) => {
@@ -93,19 +99,14 @@ function serviceDescription(
     if (paragraph) return paragraph.outerHTML;
   }
 
-  const record = posts[serviceSlug];
-  return record
-    ? markupOf(parseHtml(record.content.rendered).querySelector("p"))
-    : "";
+  const asset = serviceAssets.find((item) => item.slug === serviceSlug);
+  return asset?.introHtml || "";
 }
 
 function serviceImage(serviceSlug: string): string {
-  const record = posts[serviceSlug];
-  if (record?.featuredImage?.source_url) return record.featuredImage.source_url;
-
-  const homeImages = imagesIn(homePage.content.rendered);
-  const homeCardIndex = services.findIndex((service) => service.slug === serviceSlug);
-  return homeImages[homeCardIndex + 1]?.src || homeImages[0]?.src || "";
+  return (
+    serviceAssets.find((item) => item.slug === serviceSlug)?.thumb || ""
+  );
 }
 
 function SiteMapCards() {
@@ -154,8 +155,18 @@ const testimonials = [
 ];
 
 export function HomePage() {
-  const homeDocument = useMemo(() => parseHtml(homePage.content.rendered), []);
-  const homeImages = useMemo(() => imagesIn(homePage.content.rendered), []);
+  const content = useContentRecord("home");
+  const homeDocument = useMemo(
+    () => (content.record ? parseHtml(content.record.content.rendered) : null),
+    [content.record],
+  );
+  const homeImages = useMemo(
+    () => (content.record ? imagesIn(content.record.content.rendered) : []),
+    [content.record],
+  );
+  if (!content.record || !homeDocument) {
+    return <ContentLoading error={content.error} onRetry={content.retry} />;
+  }
   const heroHeading = homeDocument.querySelector("h1");
   const heroParagraphs = Array.from(homeDocument.querySelectorAll("p")).slice(0, 3);
   const heroImage = homeImages[0];
@@ -172,6 +183,9 @@ export function HomePage() {
       src: image.getAttribute("src") || "",
       alt: image.getAttribute("alt") || "",
       title: image.getAttribute("title") || "",
+      fullSrc: image.closest("a")?.getAttribute("href") || undefined,
+      srcSet: image.getAttribute("srcset") || undefined,
+      sizes: image.getAttribute("sizes") || undefined,
     }));
 
   return (
@@ -205,18 +219,19 @@ export function HomePage() {
           </div>
           <div className="hero-visual">
             {heroImage && (
-              <img src={heroImage.src} alt={heroImage.alt} fetchPriority="high" />
+              <img
+                src={heroImage.src}
+                srcSet={heroImage.srcSet}
+                sizes={heroImage.sizes}
+                alt={heroImage.alt}
+                loading="eager"
+                decoding="async"
+              />
             )}
             <div className="hero-image-note">
               <span className="hero-note-icon">
                 <Leaf size={17} aria-hidden="true" />
               </span>
-              <span>Safe, responsible pest management</span>
-            </div>
-            <div className="hero-stamp" aria-hidden="true">
-              <Shield size={22} />
-              <span>EST.</span>
-              <strong>2025</strong>
             </div>
           </div>
         </div>
@@ -253,11 +268,15 @@ export function HomePage() {
                   item.cardTitle === plainText(heading),
               );
               if (!service) return null;
+              const cardImage = homeImages[index + 1];
               return (
                 <ServiceCard
                   key={service.slug}
                   title={plainText(heading)}
-                  image={homeImages[index + 1]?.src || serviceImage(service.slug)}
+                  image={cardImage?.src || serviceImage(service.slug)}
+                  imageSrcSet={
+                    cardImage?.srcSet || serviceImageSrcSet(service.slug)
+                  }
                   to={`/${service.slug}/`}
                   index={index}
                 />
@@ -277,11 +296,17 @@ export function HomePage() {
         <div className="container about-grid">
           <Reveal className="about-visual">
             {aboutImage && (
-              <img src={aboutImage.src} alt={aboutImage.alt} loading="lazy" />
+              <img
+                src={aboutImage.src}
+                srcSet={aboutImage.srcSet}
+                sizes={aboutImage.sizes}
+                alt={aboutImage.alt}
+                loading="lazy"
+                decoding="async"
+              />
             )}
             <div className="about-image-badge">
               <ShieldCheck size={20} aria-hidden="true" />
-              <span>Certified Expertise</span>
             </div>
           </Reveal>
           <Reveal className="about-copy">
@@ -335,14 +360,24 @@ export function HomePage() {
                 <article className="testimonial-card">
                   <div className="testimonial-topline">
                     <span className="quote-mark">“</span>
-                    <span className="stars" aria-label={`Rated ${testimonial.rating} out of 5`}>
+                    <span
+                      className="stars"
+                      aria-label={`Rated ${testimonial.rating} out of 5`}
+                    >
                       {Array.from({ length: 5 }, (_, starIndex) => (
-                        <Star
+                        <span
+                          className={`testimonial-star ${
+                            starIndex + 1 <= Number(testimonial.rating)
+                              ? "testimonial-star-filled"
+                              : starIndex < Number(testimonial.rating)
+                                ? "testimonial-star-half"
+                                : ""
+                          }`}
                           key={starIndex}
-                          size={15}
-                          fill="currentColor"
                           aria-hidden="true"
-                        />
+                        >
+                          <Star size={15} />
+                        </span>
                       ))}
                     </span>
                   </div>
@@ -397,8 +432,22 @@ export function HomePage() {
 function ImageGallery({ images }: { images: ImageItem[] }) {
   const [selectedImage, setSelectedImage] = useState<ImageItem | null>(null);
 
+  useEffect(() => {
+    if (!selectedImage) return;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedImage(null);
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [selectedImage]);
+
   return (
-    <>
+    <div className="gallery-shell">
       <div className="image-gallery">
         {images.map((image, index) => (
           <Reveal
@@ -412,7 +461,14 @@ function ImageGallery({ images }: { images: ImageItem[] }) {
               onClick={() => setSelectedImage(image)}
               aria-label={image.alt || "Open image"}
             >
-              <img src={image.src} alt={image.alt} loading="lazy" />
+              <img
+                src={image.src}
+                srcSet={image.srcSet}
+                sizes={image.sizes}
+                alt={image.alt}
+                loading="lazy"
+                decoding="async"
+              />
               <span className="gallery-image-overlay">
                 <span>{image.title || image.alt}</span>
                 <ArrowRight size={18} aria-hidden="true" />
@@ -421,15 +477,13 @@ function ImageGallery({ images }: { images: ImageItem[] }) {
           </Reveal>
         ))}
       </div>
-      <AnimatePresence>
-        {selectedImage && (
-          <motion.div
+      {selectedImage && (
+            <div
             className="lightbox"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
             onClick={() => setSelectedImage(null)}
-            role="presentation"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedImage.alt || "Image preview"}
           >
             <button
               type="button"
@@ -440,27 +494,32 @@ function ImageGallery({ images }: { images: ImageItem[] }) {
               <X size={24} />
             </button>
             <img
-              src={selectedImage.src}
+              src={selectedImage.fullSrc || selectedImage.src}
               alt={selectedImage.alt}
               onClick={(event) => event.stopPropagation()}
             />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
+          </div>
+      )}
+    </div>
   );
 }
 
 export function AboutPage() {
-  const about = pages["about-2"];
-  const firstHomeImage = imagesIn(homePage.content.rendered)[0];
+  const content = useContentRecord("about");
+  if (!content.record) {
+    return <ContentLoading error={content.error} onRetry={content.retry} />;
+  }
+  const about = content.record;
   return (
     <PageFrame title={about.title.rendered} className="about-page">
       <div className="container about-page-grid">
         <div className="about-page-image">
-          {firstHomeImage && (
-            <img src={firstHomeImage.src} alt={firstHomeImage.alt} loading="lazy" />
-          )}
+          <img
+            src="https://ecoshieldpestcontrol.net/wp-content/uploads/2026/10/Gemini_Generated_Image_s2vof4s2vof4s2vo.png"
+            alt="gemini generated image s2vof4s2vof4s2vo"
+            loading="lazy"
+            decoding="async"
+          />
         </div>
         <article className="article-content">
           <SafeContent
@@ -474,12 +533,11 @@ export function AboutPage() {
 }
 
 export function ServicesPage() {
-  const page = pages["services-2"];
-  const sourceDocument = useMemo(
-    () => parseHtml(page.content.rendered),
-    [page.content.rendered],
-  );
-  const firstIntro = Array.from(sourceDocument.querySelectorAll("p")).slice(0, 1);
+  const content = useContentRecord("services");
+  if (!content.record) {
+    return <ContentLoading error={content.error} onRetry={content.retry} />;
+  }
+  const page = content.record;
   return (
     <PageFrame title={page.title.rendered} className="services-page">
       <div className="container services-page-content">
@@ -489,19 +547,21 @@ export function ServicesPage() {
             title="Our Services"
             centered
           />
-          {firstIntro.map((paragraph, index) => (
-            <SafeContent html={paragraph.outerHTML} key={index} />
-          ))}
         </div>
         <div className="service-grid service-directory-grid">
           {services.map((service, index) => {
-            const description = serviceDescription(service.slug, service.title);
+            const description = serviceDescription(
+              page,
+              service.slug,
+              service.title,
+            );
             return (
               <ServiceCard
                 key={service.slug}
                 title={service.cardTitle || service.title}
                 description={<SafeContent html={description} />}
                 image={serviceImage(service.slug)}
+                imageSrcSet={serviceImageSrcSet(service.slug)}
                 to={`/${service.slug}/`}
                 index={index}
               />
@@ -521,13 +581,23 @@ export function ServicesPage() {
             <ArrowRight size={16} aria-hidden="true" />
           </Link>
         </div>
+        <div className="services-booking">
+          <h2>Call For Bookings and Appointments</h2>
+          <a className="button button-primary" href={`tel:${business.phone}`}>
+            +91(7000082396)
+          </a>
+        </div>
       </div>
     </PageFrame>
   );
 }
 
 export function ContactPage() {
-  const page = pages["contact-2"];
+  const content = useContentRecord("contact");
+  if (!content.record) {
+    return <ContentLoading error={content.error} onRetry={content.retry} />;
+  }
+  const page = content.record;
   return (
     <PageFrame title={page.title.rendered} className="contact-page">
       <div className="container contact-page-layout">
@@ -543,6 +613,7 @@ export function ContactPage() {
             <SafeContent
               html={page.content.rendered}
               titleToRemove={page.title.rendered}
+              omitIframes
             />
           </div>
           <div className="contact-direct-links">
@@ -568,18 +639,18 @@ export function ContactPage() {
 }
 
 export function CertificatePage() {
-  const page = pages.certificate;
-  const images = useMemo(() => imagesIn(page.content.rendered), [page.content.rendered]);
+  const content = useContentRecord("certificate");
+  const images = useMemo(
+    () => (content.record ? imagesIn(content.record.content.rendered) : []),
+    [content.record],
+  );
+  if (!content.record) {
+    return <ContentLoading error={content.error} onRetry={content.retry} />;
+  }
+  const page = content.record;
   return (
     <PageFrame title={page.title.rendered} className="certificate-page">
       <div className="container certificate-content">
-        <Reveal>
-          <SectionHeading
-            eyebrow="Certificate"
-            title="Certificate"
-            centered
-          />
-        </Reveal>
         <ImageGallery images={images} />
       </div>
     </PageFrame>
@@ -588,10 +659,18 @@ export function CertificatePage() {
 
 export function ServiceDetailPage() {
   const { slug = "" } = useParams();
-  const post = posts[slug];
-  if (!post) return <NotFoundPage />;
+  const content = useContentRecord(slug);
+  if (!services.some((service) => service.slug === slug)) {
+    return <NotFoundPage />;
+  }
+  if (!content.record) {
+    return <ContentLoading error={content.error} onRetry={content.retry} />;
+  }
+  const post = content.record;
 
-  const heroImage = post.featuredImage?.source_url;
+  const heroImage =
+    serviceAssets.find((asset) => asset.slug === slug)?.large ||
+    serviceImage(slug);
   return (
     <article className="service-detail-page">
       <section className="detail-hero">
@@ -618,7 +697,15 @@ export function ServiceDetailPage() {
           </div>
           {heroImage && (
             <div className="detail-hero-image">
-              <img src={heroImage} alt={post.featuredImage?.alt_text || post.title.rendered} />
+              <img
+                src={heroImage}
+                alt={
+                  serviceAssets.find((asset) => asset.slug === slug)?.alt ||
+                  post.title.rendered
+                }
+                loading="eager"
+                decoding="async"
+              />
             </div>
           )}
         </div>
@@ -680,30 +767,6 @@ export function PageFrame({
       </section>
       {children}
     </div>
-  );
-}
-
-export function ContentPage({
-  slug,
-  title,
-}: {
-  slug: string;
-  title?: string;
-}) {
-  const page: WordPressRecord | undefined = pages[slug];
-  if (!page) return <NotFoundPage />;
-  const pageTitle = title || page.title.rendered;
-  return (
-    <PageFrame title={pageTitle} className="content-page">
-      <div className="container content-page-body">
-        <article className="article-content">
-          <SafeContent
-            html={page.content.rendered}
-            titleToRemove={page.title.rendered}
-          />
-        </article>
-      </div>
-    </PageFrame>
   );
 }
 

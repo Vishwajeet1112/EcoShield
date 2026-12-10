@@ -6,7 +6,6 @@ import {
   useLocation,
 } from "react-router-dom";
 import { Footer, Header } from "./components";
-import { services } from "./data";
 import {
   AboutPage,
   CertificatePage,
@@ -41,13 +40,7 @@ function SiteRoutes() {
           <Route path="/services-2/" element={<ServicesPage />} />
           <Route path="/certificate/" element={<CertificatePage />} />
           <Route path="/contact-2/" element={<ContactPage />} />
-          {services.map((service) => (
-            <Route
-              key={service.slug}
-              path={`/${service.slug}/`}
-              element={<ServiceDetailPage />}
-            />
-          ))}
+          <Route path="/:slug/" element={<ServiceDetailPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
